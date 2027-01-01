@@ -2527,10 +2527,33 @@ enum SelfTest {
                                                                 waitUntil({ list.millerNext.dir?.standardizedFileURL == target.standardizedFileURL && rowView("TargetFolderAlias")?.chevron == true }) { okRecreated in
                                                                     check(okDeleted && okRecreated,
                                                                           "Columns alias refresh: Cmd+R invalidates cache after target deletion and picks up recreated target")
+                                                                    // Details & Grid views must not trigger background alias lookups or overwrite Details thumbnails.
                                                                     FinderAliasCache.shared.clear()
-                                                                    for (key, value) in zip(keys, was) { if let value { d.set(value, forKey: key) } else { d.removeObject(forKey: key) } }
-                                                                    wc.close()
-                                                                    done()
+                                                                    list.setViewMode(.details)
+                                                                    wc.window?.contentView?.layoutSubtreeIfNeeded()
+                                                                    let plainItem = rowIndex("plain-file.txt").flatMap { list.folder?.item(row: UInt32($0)) }
+                                                                    let plainKey = plainItem.map { FinderAliasCache.key(plainFile.path, size: $0.size, modifiedMs: $0.modifiedMs) } ?? ""
+                                                                    let sentinelThumb = NSImage(size: NSSize(width: 16, height: 16))
+                                                                    if let cell = cellView("plain-file.txt") {
+                                                                        cell.aliasKey = plainKey
+                                                                        cell.imageView?.image = sentinelThumb
+                                                                    }
+                                                                    list.refreshAliasRow(path: plainFile.path, key: plainKey, resolution: .notAlias)
+                                                                    let keptThumb = cellView("plain-file.txt")?.imageView?.image === sentinelThumb
+                                                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                                                        let detailsCount = FinderAliasCache.shared.count
+                                                                        list.setViewMode(.tiles)
+                                                                        wc.window?.contentView?.layoutSubtreeIfNeeded()
+                                                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                                                            let tilesCount = FinderAliasCache.shared.count
+                                                                            check(keptThumb && detailsCount == 0 && tilesCount == 0,
+                                                                                  "Columns alias scoping: Details preserves thumbnails on .notAlias and Details/Tiles trigger no background alias lookups")
+                                                                            FinderAliasCache.shared.clear()
+                                                                            for (key, value) in zip(keys, was) { if let value { d.set(value, forKey: key) } else { d.removeObject(forKey: key) } }
+                                                                            wc.close()
+                                                                            done()
+                                                                        }
+                                                                    }
                                                                 }
                                                             }
                                                         }

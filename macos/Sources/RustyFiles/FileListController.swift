@@ -391,16 +391,18 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
 
     private func aliasFolderState(for item: FileItem, path: String) -> (key: String, isFolder: Bool) {
         guard archive == nil, !item.isDir, !item.link, !path.isEmpty else { return ("", false) }
+        guard viewMode == .columns || FinderAliasCache.shared.count > 0 else { return ("", false) }
         let key = FinderAliasCache.key(path, size: item.size, modifiedMs: item.modifiedMs)
         if let cached = FinderAliasCache.shared.cached(key) {
             return (key, cached.folderURL != nil)
         }
+        guard viewMode == .columns else { return ("", false) }
         requestAliasResolution(for: item, path: path, key: key)
         return (key, false)
     }
 
     private func requestAliasResolution(for item: FileItem, path: String, key: String) {
-        guard archive == nil, !item.isDir, !item.link, !path.isEmpty else { return }
+        guard archive == nil, viewMode == .columns, !item.isDir, !item.link, !path.isEmpty else { return }
         let expectedDir = url
         FinderAliasCache.shared.request(URL(fileURLWithPath: path), key: key) { [weak self] resolution in
             guard let self, self.archive == nil, self.url == expectedDir else { return }
@@ -415,9 +417,8 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         }
     }
 
-    private func refreshAliasRow(path: String, key: String, resolution: FinderAliasResolution) {
-        guard archive == nil, let folder = displayedFolder else { return }
-        let isFolder = resolution.folderURL != nil
+    func refreshAliasRow(path: String, key: String, resolution: FinderAliasResolution) {
+        guard resolution.folderURL != nil, archive == nil, let folder = displayedFolder else { return }
         if viewMode.isGrid {
             for itemView in tiles.visibleItems() {
                 guard let tileItem = itemView as? TileItem,
@@ -427,7 +428,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
                       let r = tiles.indexPath(for: tileItem).map(gridRow),
                       let entry = folder.item(row: UInt32(r))
                 else { continue }
-                tileItem.tile.picture.image = display.icon(entry, path: path, aliasFolder: isFolder)
+                tileItem.tile.picture.image = display.icon(entry, path: path, aliasFolder: true)
             }
             return
         }
@@ -449,12 +450,12 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
                   FinderAliasCache.key(path, size: item.size, modifiedMs: item.modifiedMs) == key
             else { continue }
             if viewMode == .columns, let rowView = table.rowView(atRow: row, makeIfNecessary: false) as? FileRowView {
-                rowView.chevron = (item.isDir && !display.isPackage(item)) || isFolder
+                rowView.chevron = true
             }
             if let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? NameCellView, cell.aliasKey == key {
                 let inColumn = viewMode == .columns
-                cell.trailPad = !inColumn ? 8 : ((item.isDir && !display.isPackage(item)) || isFolder) ? 5 + 24 - 4 : 5 + 8 - 4
-                cell.imageView?.image = display.icon(item, path: path, aliasFolder: isFolder)
+                cell.trailPad = !inColumn ? 8 : 5 + 24 - 4
+                cell.imageView?.image = display.icon(item, path: path, aliasFolder: true)
                 cell.needsLayout = true
             }
         }
